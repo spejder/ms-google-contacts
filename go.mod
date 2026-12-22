@@ -11,7 +11,7 @@ require (
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	github.com/klauspost/compress v1.18.0 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/kolo/xmlrpc v0.0.0-20220921171641-a4b6fa1dd06b // indirect
 	go.uber.org/nilaway v0.0.0-20260207005031-919d6741d2eb // indirect
 	golang.org/x/mod v0.37.0 // indirect
