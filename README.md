@@ -73,9 +73,41 @@ and put these files in it:
 
 | File | Content |
 | --- | --- |
-| `compose.yml` | A copy of [compose.yml](compose.yml) with your own values |
+| `compose.yml` | The Compose file below, with your own values |
 | `ms_password` | The password for Medlemsservice |
 | `google_service_account.json` | The key of the service account |
+
+`/etc/ms-google-contacts/compose.yml`:
+
+```yaml
+name: ms-google-contacts
+
+services:
+  contacts:
+    image: ghcr.io/spejder/ms-google-contacts:latest
+    environment:
+      MS_USERNAME: "123456"
+      GOOGLE_DOMAIN: example.com
+      GOOGLE_SUBJECT: admin@example.com
+    secrets:
+      - ms_password
+      - google_service_account
+    network_mode: bridge
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  ms_password:
+    file: ./ms_password
+  google_service_account:
+    file: ./google_service_account.json
+```
+
+Change the three values in `environment`. You can add more
+[settings](#settings) there.
 
 Compose shows the two secret files to the container in `/run/secrets`, where the
 image looks for them. The secrets are not in the environment, so
