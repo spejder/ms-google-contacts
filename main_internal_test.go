@@ -466,6 +466,22 @@ func TestRelationWithoutType(t *testing.T) {
 	}
 }
 
+func TestLicense(t *testing.T) {
+	t.Parallel()
+
+	for argument, want := range map[string]string{
+		"license": "Permission is hereby granted, free of charge",
+		"help":    "COPYRIGHT:\n   MIT License, run `ms-google-contacts license` to view",
+	} {
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+
+		code := run(t.Context(), []string{"ms-google-contacts", argument}, stdout, stderr)
+		if code != exitOK || !strings.Contains(stdout.String(), want) {
+			t.Errorf("%s: got exit code %d and\n%s%s", argument, code, stdout, stderr)
+		}
+	}
+}
+
 // The timeout leaves a request to Medlemsservice that can still run, so
 // this test must not change the fake server afterwards.
 //
