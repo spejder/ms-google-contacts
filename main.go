@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -41,8 +42,13 @@ var (
 	errArgument = errors.New("unexpected argument")
 )
 
-// version is set at compile time.
-var version = "dev"
+var (
+	// version is set at compile time.
+	version = "dev"
+
+	//go:embed LICENSE.md
+	license string
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -76,6 +82,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func command(logger *slog.Logger, stdout, stderr io.Writer) *cli.Command {
 	return &cli.Command{
 		Name:      "ms-google-contacts",
+		Copyright: "MIT License, run `ms-google-contacts license` to view",
 		Usage:     "Sync contacts from Medlemsservice to Google Workspace",
 		Version:   version,
 		Writer:    stdout,
@@ -102,6 +109,19 @@ func command(logger *slog.Logger, stdout, stderr io.Writer) *cli.Command {
 				ArgValidator: refuseArguments,
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					return runExport(ctx, cmd, stdout)
+				},
+			},
+			{
+				Name:         "license",
+				Usage:        "View the license",
+				ArgValidator: refuseArguments,
+				Action: func(context.Context, *cli.Command) error {
+					_, err := io.WriteString(stdout, license)
+					if err != nil {
+						return fmt.Errorf("printing the license: %w", err)
+					}
+
+					return nil
 				},
 			},
 		},
