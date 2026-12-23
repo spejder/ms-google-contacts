@@ -1,6 +1,7 @@
 package contact_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,10 @@ const label = "Barn af"
 
 func relation() contact.Relation {
 	return contact.Relation{Label: label, Name: "Mor Klump"}
+}
+
+func leader(unit string) contact.Function {
+	return contact.Function{Name: "Afdelingsleder", Unit: unit}
 }
 
 func example() contact.Contact {
@@ -72,6 +77,19 @@ func TestHash(t *testing.T) {
 	if example().Hash() == changed.Hash() {
 		t.Error("a changed relation must change the checksum")
 	}
+
+	withFunction := example()
+	withFunction.Functions = []contact.Function{leader("Mini")}
+
+	if example().Hash() == withFunction.Hash() {
+		t.Error("a new function must change the checksum")
+	}
+
+	// This is the checksum from before the tool had functions. If it changes,
+	// the next run updates all contacts.
+	if got := example().Hash(); got != "4be4d2bb2248755242e225d7b04fd304" {
+		t.Errorf("the checksum of a contact without functions changed to %q", got)
+	}
 }
 
 func TestMerge(t *testing.T) {
@@ -81,10 +99,14 @@ func TestMerge(t *testing.T) {
 	second.ProfileID = 71
 	second.Email = "other@example.com"
 	second.Organizations = []string{"Test Gruppe", "Test Korps"}
+	second.Functions = []contact.Function{leader("Mini"), leader("Junior")}
+
+	first := example()
+	first.Functions = []contact.Function{leader("Mini")}
 
 	other := contact.Contact{PartnerID: 3, GivenName: "Pingo"}
 
-	input := []contact.Contact{second, example(), other}
+	input := []contact.Contact{second, first, other}
 	merged := contact.Merge(input)
 
 	if len(merged) != 2 || merged[0].PartnerID != 3 || merged[1].PartnerID != 7 {
@@ -99,7 +121,11 @@ func TestMerge(t *testing.T) {
 		t.Errorf("unexpected organizations: %q", got)
 	}
 
-	if len(input[1].Organizations) != 1 {
+	if got := merged[1].Functions; !slices.Equal(got, second.Functions) {
+		t.Errorf("unexpected functions: %+v", got)
+	}
+
+	if len(input[1].Organizations) != 1 || len(input[1].Functions) != 1 {
 		t.Error("the input must not change")
 	}
 }
@@ -137,10 +163,29 @@ func TestFit(t *testing.T) {
 	}
 }
 
+func TestFitFunctions(t *testing.T) {
+	t.Parallel()
+
+	large := example()
+	for range 100 {
+		large.Functions = append(large.Functions, leader("Mini"))
+	}
+
+	fitted, shortened := large.Fit()
+
+	left := len(fitted.Functions)
+	if !shortened || len(fitted.Relations) != 0 || left == 0 || left*len("AfdelingslederMini") > 1800 {
+		t.Errorf("%d relations and %d functions are left", len(fitted.Relations), left)
+	}
+}
+
 func TestWithout(t *testing.T) {
 	t.Parallel()
 
-	bare := example().Without(contact.Fields())
+	full := example()
+	full.Functions = []contact.Function{leader("Mini")}
+
+	bare := full.Without(contact.Fields())
 
 	want := contact.Contact{PartnerID: 7, ProfileID: 70, GivenName: "Rasmus", FamilyName: "Klump"}
 	if bare.Hash() != want.Hash() {

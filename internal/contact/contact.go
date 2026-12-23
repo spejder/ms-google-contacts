@@ -37,6 +37,13 @@ type Relation struct {
 	Name  string
 }
 
+// Function is a function that a person has in a unit.
+type Function struct {
+	// Name is the name of the function, for example "Afdelingsleder".
+	Name string
+	Unit string
+}
+
 // Contact is a person from Medlemsservice.
 type Contact struct {
 	// PartnerID identifies the person in Medlemsservice.
@@ -58,6 +65,9 @@ type Contact struct {
 	// Birthday is formatted as YYYY-MM-DD.
 	Birthday  string
 	Relations []Relation
+	// Functions is not in the checksum if it is empty. A contact without
+	// functions is then the same as before the tool had functions.
+	Functions []Function `json:"functions,omitempty"`
 }
 
 // FullName is the given name and the family name.
@@ -102,8 +112,9 @@ func (c Contact) Hash() string {
 	return hex.EncodeToString(sum[:])[:hashLength]
 }
 
-// Fit removes relations, and then organizations, from the end until the
-// contact is small enough for Google. It reports if it removed anything.
+// Fit removes relations, then organizations and then functions, from the end
+// until the contact is small enough for Google. It reports if it removed
+// anything.
 func (c Contact) Fit() (Contact, bool) {
 	shortened := false
 
@@ -113,6 +124,8 @@ func (c Contact) Fit() (Contact, bool) {
 			c.Relations = c.Relations[:len(c.Relations)-1]
 		case len(c.Organizations) > 1:
 			c.Organizations = c.Organizations[:len(c.Organizations)-1]
+		case len(c.Functions) > 0:
+			c.Functions = c.Functions[:len(c.Functions)-1]
 		default:
 			return c, shortened
 		}
@@ -142,13 +155,18 @@ func (c Contact) size() int {
 		size += len(relation.Label) + len(relation.Name) + 1
 	}
 
+	for _, function := range c.Functions {
+		size += len(function.Name) + len(function.Unit)
+	}
+
 	return size
 }
 
 // Merge returns one contact per person, ordered by partner ID.
 //
 // A person can have several profiles. The profile with the lowest ID
-// wins, and the contact gets the organizations of all the profiles.
+// wins, and the contact gets the organizations and the functions of all the
+// profiles.
 func Merge(contacts []Contact) []Contact {
 	sorted := slices.Clone(contacts)
 	slices.SortFunc(sorted, func(a, b Contact) int {
@@ -162,17 +180,26 @@ func Merge(contacts []Contact) []Contact {
 
 		if last < 0 || merged[last].PartnerID != c.PartnerID {
 			c.Organizations = slices.Clone(c.Organizations)
+			c.Functions = slices.Clone(c.Functions)
 			merged = append(merged, c)
 
 			continue
 		}
 
-		for _, organization := range c.Organizations {
-			if !slices.Contains(merged[last].Organizations, organization) {
-				merged[last].Organizations = append(merged[last].Organizations, organization)
-			}
-		}
+		merged[last].Organizations = appendMissing(merged[last].Organizations, c.Organizations)
+		merged[last].Functions = appendMissing(merged[last].Functions, c.Functions)
 	}
 
 	return merged
+}
+
+// appendMissing appends the values that are not in the list already.
+func appendMissing[T comparable](list, values []T) []T {
+	for _, value := range values {
+		if !slices.Contains(list, value) {
+			list = append(list, value)
+		}
+	}
+
+	return list
 }

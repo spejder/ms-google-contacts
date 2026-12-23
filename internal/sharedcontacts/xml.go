@@ -245,6 +245,10 @@ func contactEntry(c contact.Contact) entryOut {
 		entry.UserDefined = []userDefinedOut{{Key: contact.MemberNumberLabel, Value: c.MemberNumber}}
 	}
 
+	for _, function := range c.Functions {
+		entry.UserDefined = append(entry.UserDefined, userDefinedOut{Key: function.Name, Value: function.Unit})
+	}
+
 	if notes := c.Notes(); notes != "" {
 		entry.Content = &contentOut{Type: "text", Text: notes}
 	}

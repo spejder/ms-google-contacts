@@ -22,14 +22,28 @@ contact information for. If a person has several profiles, the tool makes one
 contact.
 
 A contact gets the name, scout name, birthday, email address, phone numbers,
-postal address, organizations, member number and relations, such as the parents
-of a child. The member number is a field with the label "Medlemsnummer". If the
-tool cannot find the label of a relation, it writes the relation in the notes
-and writes a warning to the log. The tool also writes a warning if it leaves out
-relations that your user does not have access to.
+postal address, organizations, member number, functions and relations, such as
+the parents of a child. The member number is a field with the label
+"Medlemsnummer". If the tool cannot find the label of a relation, it writes the
+relation in the notes and writes a warning to the log. The tool also writes a
+warning if it leaves out relations that your user does not have access to.
+
+Each function is a field with the function as the label and the unit as the
+value. If a person has the same function in two units, the contact gets two
+fields with the same label. The tool copies only these functions, and you can
+change the list with `--functions`:
+
+- Afdelingsleder
+- Afdelingsassistent
+- Gruppeleder
+- Gruppekasserer
+- Enhedsmedlemskab
+- Udvalgsmedlem
+- All functions with "bestyrelse" in the name
 
 Google allows 2 KB of data in a contact. If a contact is too large, the tool
-leaves out the last relations and writes a warning to the log.
+leaves out the last relations and writes a warning to the log. If that is not
+enough, it also leaves out organizations and then functions.
 
 Leaders who also have an account in the domain show up twice in Google.
 
@@ -213,6 +227,7 @@ image, `MS_PASSWORD_FILE` is `/run/secrets/ms_password` and
 | `--google-service-account-file` | `GOOGLE_SERVICE_ACCOUNT_FILE` | Required |
 | `--google-subject` | `GOOGLE_SUBJECT` | Required |
 | `--exclude-fields` | `EXCLUDE_FIELDS` | None |
+| `--functions` | `FUNCTIONS` | See below |
 | `--max-delete-percent` | `MAX_DELETE_PERCENT` | `20` |
 | `--timeout` | `TIMEOUT` | `15m` |
 | `--dry-run` | None | Off |
@@ -221,9 +236,20 @@ image, `MS_PASSWORD_FILE` is `/run/secrets/ms_password` and
 acts as this user.
 
 `--exclude-fields` is a list with commas between the names. The names are
-`address`, `birthday`, `email`, `member-number`, `organization`, `phone`,
-`relations` and `scout-name`. It takes a long time for Medlemsservice to find
-the relations, so a run is faster without them.
+`address`, `birthday`, `email`, `functions`, `member-number`, `organization`,
+`phone`, `relations` and `scout-name`. It takes a long time for Medlemsservice
+to find the relations, so a run is faster without them.
+
+`--functions` is a list with commas between the names. It replaces the
+[default list](#what-the-tool-copies). Write the names as they are in
+Medlemsservice. Upper and lower case are the same. A `*` matches any text, so
+`*bestyrelse*` matches all names with "bestyrelse" in them. If no contact has one
+of the functions, the tool writes the name of the function to the log. If the
+list is empty, the tool copies no functions. This is the default:
+
+```text
+Afdelingsleder,Afdelingsassistent,Gruppeleder,Gruppekasserer,Enhedsmedlemskab,Udvalgsmedlem,*bestyrelse*
+```
 
 ## Safety stop
 

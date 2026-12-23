@@ -15,6 +15,7 @@ const (
 	FieldAddress      Field = "address"
 	FieldBirthday     Field = "birthday"
 	FieldEmail        Field = "email"
+	FieldFunctions    Field = "functions"
 	FieldMemberNumber Field = "member-number"
 	FieldOrganization Field = "organization"
 	FieldPhone        Field = "phone"
@@ -28,8 +29,8 @@ var ErrUnknownField = errors.New("unknown field")
 // Fields returns all the fields that can be excluded.
 func Fields() []Field {
 	return []Field{
-		FieldAddress, FieldBirthday, FieldEmail, FieldMemberNumber,
-		FieldOrganization, FieldPhone, FieldRelations, FieldScoutName,
+		FieldAddress, FieldBirthday, FieldEmail, FieldFunctions,
+		FieldMemberNumber, FieldOrganization, FieldPhone, FieldRelations, FieldScoutName,
 	}
 }
 
@@ -55,6 +56,8 @@ func ParseFields(names []string) ([]Field, error) {
 }
 
 // Without returns the contact without the given fields.
+//
+//nolint:cyclop // One simple case per field.
 func (c Contact) Without(fields []Field) Contact {
 	for _, field := range fields {
 		switch field {
@@ -64,6 +67,8 @@ func (c Contact) Without(fields []Field) Contact {
 			c.Birthday = ""
 		case FieldEmail:
 			c.Email = ""
+		case FieldFunctions:
+			c.Functions = nil
 		case FieldMemberNumber:
 			c.MemberNumber = ""
 		case FieldOrganization:
