@@ -45,6 +45,7 @@ The tool copies only these functions, and you can change the list with
 - Enhedsmedlemskab
 - Udvalgsmedlem
 - All functions with "bestyrelse" in the name
+- All functions with "revisor" in the name
 
 Google allows 2 KB of data in a contact. If a contact is too large, the tool
 leaves out the last relations and writes a warning to the log. If that is not
@@ -253,7 +254,7 @@ of the functions, the tool writes the name of the function to the log. If the
 list is empty, the tool copies no functions. This is the default:
 
 ```text
-Afdelingsleder,Afdelingsassistent,Gruppeleder,Gruppekasserer,Enhedsmedlemskab,Udvalgsmedlem,*bestyrelse*
+Afdelingsleder,Afdelingsassistent,Gruppeleder,Gruppekasserer,Enhedsmedlemskab,Udvalgsmedlem,*bestyrelse*,*revisor*
 ```
 
 ## Safety stop

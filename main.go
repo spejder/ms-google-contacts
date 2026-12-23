@@ -181,7 +181,7 @@ func googleFlags() []cli.Flag {
 func defaultFunctions() []string {
 	return []string{
 		"Afdelingsleder", "Afdelingsassistent", "Gruppeleder", "Gruppekasserer", "Enhedsmedlemskab",
-		"Udvalgsmedlem", "*bestyrelse*",
+		"Udvalgsmedlem", "*bestyrelse*", "*revisor*",
 	}
 }
 
