@@ -423,6 +423,7 @@ func TestFunctions(t *testing.T) {
 		function(2, "Udvalgsmedlem", "Test Udvalg"),
 		function(2, "Bestyrelsesformand", "Test Gruppe"),
 		function(2, "Medlem af gruppebestyrelsen", "Test Gruppe"),
+		function(2, "Revisorsuppleant", "Test Korps"),
 		function(2, "Webansvarlig", "Test Gruppe"),
 	}
 
@@ -439,8 +440,8 @@ func TestFunctions(t *testing.T) {
 	for _, want := range []string{
 		functionField("Enhedsmedlemskab", "Mini"),
 		functionField("Udvalgsmedlem", "Test Udvalg"),
-		functionField("Bestyrelsesformand", "Test Gruppe"),
-		functionField("Medlem af gruppebestyrelsen", "Test Gruppe"),
+		functionField("Bestyrelsesformand, Medlem af gruppebestyrelsen", "Test Gruppe"),
+		functionField("Revisorsuppleant", "Test Korps"),
 	} {
 		if !strings.Contains(google, want) {
 			t.Errorf("%q is missing in Google:\n%s", want, google)

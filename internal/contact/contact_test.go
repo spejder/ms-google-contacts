@@ -8,7 +8,10 @@ import (
 	"github.com/spejder/ms-google-contacts/internal/contact"
 )
 
-const label = "Barn af"
+const (
+	group = "Test Gruppe"
+	label = "Barn af"
+)
 
 func relation() contact.Relation {
 	return contact.Relation{Label: label, Name: "Mor Klump"}
@@ -26,7 +29,7 @@ func example() contact.Contact {
 		FamilyName:    "Klump",
 		ScoutName:     "Bjørn",
 		MemberNumber:  "123",
-		Organizations: []string{"Test Gruppe"},
+		Organizations: []string{group},
 		Email:         "rasmus@example.com",
 		Mobile:        "+4512345678",
 		Phone:         "+4587654321",
@@ -98,7 +101,7 @@ func TestMerge(t *testing.T) {
 	second := example()
 	second.ProfileID = 71
 	second.Email = "other@example.com"
-	second.Organizations = []string{"Test Gruppe", "Test Korps"}
+	second.Organizations = []string{group, "Test Korps"}
 	second.Functions = []contact.Function{leader("Mini"), leader("Junior")}
 
 	first := example()
@@ -126,6 +129,34 @@ func TestMerge(t *testing.T) {
 	}
 
 	if len(input[1].Organizations) != 1 || len(input[1].Functions) != 1 {
+		t.Error("the input must not change")
+	}
+}
+
+func TestMergeJoinsFunctions(t *testing.T) {
+	t.Parallel()
+
+	first := example()
+	first.Functions = []contact.Function{
+		{Name: "Bestyrelsesmedlem", Unit: group}, leader("Mini"), {Name: "Gruppeleder", Unit: group},
+	}
+
+	second := example()
+	second.ProfileID = 71
+	second.Functions = []contact.Function{
+		{Name: "Gruppeleder", Unit: group}, {Name: "Leder i Bestyrelsen", Unit: group},
+	}
+
+	merged := contact.Merge([]contact.Contact{first, second})
+	want := []contact.Function{
+		{Name: "Bestyrelsesmedlem, Gruppeleder, Leder i Bestyrelsen", Unit: group}, leader("Mini"),
+	}
+
+	if len(merged) != 1 || !slices.Equal(merged[0].Functions, want) {
+		t.Errorf("unexpected functions: %+v", merged)
+	}
+
+	if first.Functions[0].Name != "Bestyrelsesmedlem" {
 		t.Error("the input must not change")
 	}
 }

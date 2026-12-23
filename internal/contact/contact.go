@@ -39,7 +39,8 @@ type Relation struct {
 
 // Function is a function that a person has in a unit.
 type Function struct {
-	// Name is the name of the function, for example "Afdelingsleder".
+	// Name is the name of the function, for example "Afdelingsleder". After
+	// Merge it can be several names, separated by commas.
 	Name string
 	Unit string
 }
@@ -166,7 +167,7 @@ func (c Contact) size() int {
 //
 // A person can have several profiles. The profile with the lowest ID
 // wins, and the contact gets the organizations and the functions of all the
-// profiles.
+// profiles. Functions in the same unit become one, see joinFunctions.
 func Merge(contacts []Contact) []Contact {
 	sorted := slices.Clone(contacts)
 	slices.SortFunc(sorted, func(a, b Contact) int {
@@ -190,7 +191,34 @@ func Merge(contacts []Contact) []Contact {
 		merged[last].Functions = appendMissing(merged[last].Functions, c.Functions)
 	}
 
+	for i := range merged {
+		merged[i].Functions = joinFunctions(merged[i].Functions)
+	}
+
 	return merged
+}
+
+// joinFunctions makes one function per unit. If the person has several
+// functions in the unit, the name has all of them, separated by commas.
+//
+// The unit is the value of a custom field in Google. The Contacts app on
+// Android shows only one of the custom fields with the same value, even if
+// the labels are different.
+func joinFunctions(functions []Function) []Function {
+	joined := make([]Function, 0, len(functions))
+
+	for _, function := range functions {
+		i := slices.IndexFunc(joined, func(other Function) bool { return other.Unit == function.Unit })
+		if i < 0 {
+			joined = append(joined, function)
+
+			continue
+		}
+
+		joined[i].Name += ", " + function.Name
+	}
+
+	return joined
 }
 
 // appendMissing appends the values that are not in the list already.
