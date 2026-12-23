@@ -41,6 +41,7 @@ The tool copies only these functions, and you can change the list with
 - Afdelingsleder
 - Afdelingsassistent
 - Gruppeleder
+- Gruppeassistent
 - Gruppekasserer
 - Enhedsmedlemskab
 - Udvalgsmedlem
@@ -254,7 +255,7 @@ of the functions, the tool writes the name of the function to the log. If the
 list is empty, the tool copies no functions. This is the default:
 
 ```text
-Afdelingsleder,Afdelingsassistent,Gruppeleder,Gruppekasserer,Enhedsmedlemskab,Udvalgsmedlem,*bestyrelse*,*revisor*
+Afdelingsleder,Afdelingsassistent,Gruppeleder,Gruppeassistent,Gruppekasserer,Enhedsmedlemskab,Udvalgsmedlem,*bestyrelse*,*revisor*
 ```
 
 ## Safety stop
