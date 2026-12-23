@@ -180,7 +180,8 @@ changes to the users.
 ```
 
 Do not use `--dry-run` or `export` in cron. Their output has personal data, and
-cron can send it by mail. The log of a normal run has only counts and IDs.
+cron can send it by mail. The log of a normal run has only the version of the
+tool, counts, and IDs.
 
 ### Each day with systemd
 
