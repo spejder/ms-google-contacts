@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // fakeOdoo answers like Medlemsservice. The profiles are XML-RPC structs.
@@ -89,7 +90,7 @@ func (f *fakeOdoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case strings.Contains(request, "authenticate"):
-		if f.refuseLogin {
+		if f.refuseLogin || !strings.Contains(request, ">correcthorse<") {
 			answer("<boolean>0</boolean>")
 		} else {
 			answer("<int>5</int>")
@@ -229,7 +230,9 @@ func (f *fakeGoogle) all() string {
 type environment struct {
 	odoo   *fakeOdoo
 	google *fakeGoogle
-	args   []string
+	// secrets has the Docker secrets.
+	secrets fstest.MapFS
+	args    []string
 }
 
 func setup(t *testing.T) *environment {
@@ -241,7 +244,8 @@ func setup(t *testing.T) *environment {
 			profile(2, 102, "Pingo", "Test Gruppe"),
 			profile(3, 101, "Rasmus", "Test Korps", 9),
 		}, functions: []string{function(1, "Webansvarlig", "Test Gruppe")}},
-		google: &fakeGoogle{entries: map[string]string{}},
+		google:  &fakeGoogle{entries: map[string]string{}},
+		secrets: fstest.MapFS{},
 	}
 
 	odooServer := httptest.NewTestServer(t, env.odoo)
@@ -314,7 +318,7 @@ func (e *environment) run(t *testing.T, want int, command string, args ...string
 
 	all := append([]string{"ms-google-contacts", command}, append(e.args, args...)...)
 
-	if code := run(t.Context(), all, stdout, stderr); code != want {
+	if code := run(t.Context(), all, e.secrets, stdout, stderr); code != want {
 		t.Fatalf("got exit code %d, want %d\n%s", code, want, stderr)
 	}
 
@@ -619,7 +623,7 @@ func TestLicense(t *testing.T) {
 	} {
 		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 
-		code := run(t.Context(), []string{"ms-google-contacts", argument}, stdout, stderr)
+		code := run(t.Context(), []string{"ms-google-contacts", argument}, fstest.MapFS{}, stdout, stderr)
 		if code != exitOK || !strings.Contains(stdout.String(), want) {
 			t.Errorf("%s: got exit code %d and\n%s%s", argument, code, stdout, stderr)
 		}
@@ -651,7 +655,44 @@ func TestErrors(t *testing.T) {
 	t.Setenv("MS_PASSWORD_FILE", "")
 
 	_, log = env.run(t, exitError, "sync")
-	if !strings.Contains(log, "MS_PASSWORD") {
+	if !strings.Contains(log, "set MS_PASSWORD_FILE or add the Docker secret") {
+		t.Errorf("unexpected log:\n%s", log)
+	}
+}
+
+func TestDockerSecrets(t *testing.T) {
+	env := setup(t)
+
+	key, err := os.ReadFile(os.Getenv("GOOGLE_SERVICE_ACCOUNT_FILE")) //nolint:gosec // The test chooses the file.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.secrets["ms_password"] = &fstest.MapFile{Data: []byte("wrong")}
+	env.secrets["google_service_account"] = &fstest.MapFile{Data: []byte("wrong")}
+
+	// The settings win over the Docker secrets.
+	env.run(t, exitOK, "sync")
+
+	t.Setenv("MS_PASSWORD_FILE", "")
+	t.Setenv("GOOGLE_SERVICE_ACCOUNT_FILE", "")
+
+	env.secrets["ms_password"] = &fstest.MapFile{Data: []byte("correcthorse\n")}
+	env.secrets["google_service_account"] = &fstest.MapFile{Data: key}
+
+	env.run(t, exitOK, "sync")
+
+	env.secrets["ms_password"] = &fstest.MapFile{Data: []byte("\n")}
+
+	_, log := env.run(t, exitError, "sync")
+	if !strings.Contains(log, "the secret is empty") {
+		t.Errorf("unexpected log:\n%s", log)
+	}
+
+	delete(env.secrets, "google_service_account")
+
+	_, log = env.run(t, exitError, "export")
+	if !strings.Contains(log, "set --google-service-account-file or add the Docker secret") {
 		t.Errorf("unexpected log:\n%s", log)
 	}
 }

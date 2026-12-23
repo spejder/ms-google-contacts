@@ -131,7 +131,7 @@ Change the three values in `environment`. You can add more
 [settings](#settings) there.
 
 Compose shows the two secret files to the container in `/run/secrets`, where the
-image looks for them. The secrets are not in the environment, so
+tool looks for them. The secrets are not in the environment, so
 `docker inspect` does not show them.
 
 The container runs as user 65532. Make sure that only this user can read the
@@ -220,18 +220,21 @@ docker compose -f /etc/ms-google-contacts/compose.yml pull
 
 ## Settings
 
-Each setting is a flag and an environment variable. The flag wins. In the Docker
-image, `MS_PASSWORD_FILE` is `/run/secrets/ms_password` and
-`GOOGLE_SERVICE_ACCOUNT_FILE` is `/run/secrets/google_service_account`.
+Each setting is a flag and an environment variable. The flag wins.
+
+The tool reads the password from the Docker secret `ms_password`, and the key of
+the service account from the Docker secret `google_service_account`. If you run
+the tool without Docker, use the settings in the table. These settings win over
+the Docker secrets.
 
 | Flag | Environment variable | Default |
 | --- | --- | --- |
 | `--ms-url` | `MS_URL` | `https://medlem.dds.dk` |
 | `--ms-database` | `MS_DATABASE` | `dds` |
 | `--ms-username` | `MS_USERNAME` | Required for `sync` |
-| No flag | `MS_PASSWORD` or `MS_PASSWORD_FILE` | Required for `sync` |
+| No flag | `MS_PASSWORD` or `MS_PASSWORD_FILE` | See above |
 | `--google-domain` | `GOOGLE_DOMAIN` | Required |
-| `--google-service-account-file` | `GOOGLE_SERVICE_ACCOUNT_FILE` | Required |
+| `--google-service-account-file` | `GOOGLE_SERVICE_ACCOUNT_FILE` | See above |
 | `--google-subject` | `GOOGLE_SUBJECT` | Required |
 | `--exclude-fields` | `EXCLUDE_FIELDS` | None |
 | `--functions` | `FUNCTIONS` | See below |
