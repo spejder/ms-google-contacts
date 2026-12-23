@@ -34,6 +34,7 @@ const (
 	defaultMaxDeletePercent = 20
 	defaultTimeout          = 15 * time.Minute
 	maxPercent              = 100
+	functionsVariable       = "FUNCTIONS"
 )
 
 var (
@@ -175,6 +176,15 @@ func googleFlags() []cli.Flag {
 	}
 }
 
+// defaultFunctions has the names of the functions as in Medlemsservice. A *
+// matches any text.
+func defaultFunctions() []string {
+	return []string{
+		"Afdelingsleder", "Afdelingsassistent", "Gruppeleder", "Gruppekasserer", "Enhedsmedlemskab",
+		"Udvalgsmedlem", "*bestyrelse*",
+	}
+}
+
 func syncFlags() []cli.Flag {
 	names := make([]string, 0, len(contact.Fields()))
 	for _, field := range contact.Fields() {
@@ -204,6 +214,12 @@ func syncFlags() []cli.Flag {
 			Name:    "exclude-fields",
 			Usage:   "The `fields` to leave out, separated by commas: " + strings.Join(names, ", "),
 			Sources: cli.EnvVars("EXCLUDE_FIELDS"),
+		},
+		&cli.StringSliceFlag{
+			Name:    "functions",
+			Usage:   "The `names` of the functions to copy, separated by commas, where * matches any text",
+			Value:   defaultFunctions(),
+			Sources: cli.EnvVars(functionsVariable),
 		},
 		&cli.IntFlag{
 			Name:    "max-delete-percent",
@@ -316,7 +332,10 @@ func wantedContacts(
 		Database: cmd.String("ms-database"),
 		Username: cmd.String("ms-username"),
 		Password: password,
-	}, !slices.Contains(excluded, contact.FieldRelations), logger)
+	}, ms.Options{
+		Relations: !slices.Contains(excluded, contact.FieldRelations),
+		Functions: functionNames(cmd, excluded),
+	}, logger)
 	if err != nil {
 		return nil, fmt.Errorf("reading contacts: %w", err)
 	}
@@ -342,6 +361,32 @@ func wantedContacts(
 	}
 
 	return contacts, nil
+}
+
+// functionNames returns the names of the functions to copy, without empty
+// names. It returns none if the functions are excluded.
+//
+// The CLI library ignores an empty environment variable and uses the default.
+// For us, an empty list means no functions.
+func functionNames(cmd *cli.Command, excluded []contact.Field) []string {
+	names := []string{}
+
+	if slices.Contains(excluded, contact.FieldFunctions) {
+		return names
+	}
+
+	if _, found := os.LookupEnv(functionsVariable); found && !cmd.IsSet("functions") {
+		return names
+	}
+
+	for _, name := range cmd.StringSlice("functions") {
+		name = strings.TrimSpace(name)
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+
+	return names
 }
 
 func googleClient(ctx context.Context, cmd *cli.Command) (*sharedcontacts.Client, error) {

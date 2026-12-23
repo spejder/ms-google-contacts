@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/rpc"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -16,6 +17,7 @@ import (
 )
 
 const (
+	memberFunctionModel  = "member.function"
 	memberProfileModel   = "member.profile"
 	partnerRelationModel = "res.partner.relation.all"
 )
@@ -26,6 +28,7 @@ var (
 
 	errUnexpected = errors.New("unexpected answer from Medlemsservice")
 	errNoAccess   = errors.New("no access to any of the relations, use --exclude-fields relations to sync without them")
+	errNoFunction = errors.New("got no functions from Medlemsservice, use --exclude-fields functions to sync without them")
 )
 
 // Config is the login to Medlemsservice.
@@ -34,6 +37,21 @@ type Config struct {
 	Database string
 	Username string
 	Password string
+}
+
+// Options tells what to read in addition to the profiles.
+type Options struct {
+	Relations bool
+	// Functions has the names of the functions to read. Upper and lower case
+	// are the same, and a * matches any text.
+	Functions []string
+}
+
+// memberFunction holds the fields that we read from a member.function.
+type memberFunction struct {
+	FunctionTypeID *odoo.Many2One `xmlrpc:"function_type_id"`
+	OrganizationID *odoo.Many2One `xmlrpc:"organization_id"`
+	ProfileID      *odoo.Many2One `xmlrpc:"profile_id"`
 }
 
 // memberProfile holds the fields that we read from a member.profile. The
@@ -70,7 +88,7 @@ type partnerRelation struct {
 //
 // The Odoo library has no timeout, so we do not wait for it after the
 // context is done.
-func Contacts(ctx context.Context, config Config, withRelations bool, logger *slog.Logger) ([]contact.Contact, error) {
+func Contacts(ctx context.Context, config Config, options Options, logger *slog.Logger) ([]contact.Contact, error) {
 	type result struct {
 		contacts []contact.Contact
 		err      error
@@ -79,7 +97,7 @@ func Contacts(ctx context.Context, config Config, withRelations bool, logger *sl
 	done := make(chan result, 1)
 
 	go func() {
-		contacts, err := read(config, withRelations, logger)
+		contacts, err := read(config, options, logger)
 		done <- result{contacts: contacts, err: err}
 	}()
 
@@ -95,7 +113,7 @@ func Contacts(ctx context.Context, config Config, withRelations bool, logger *sl
 // is not what it expects, so we convert that to an error.
 //
 //nolint:nonamedreturns // The deferred function sets them.
-func read(config Config, withRelations bool, logger *slog.Logger) (contacts []contact.Contact, err error) {
+func read(config Config, options Options, logger *slog.Logger) (contacts []contact.Contact, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			contacts, err = nil, fmt.Errorf("%w: %v", errUnexpected, r)
@@ -109,17 +127,22 @@ func read(config Config, withRelations bool, logger *slog.Logger) (contacts []co
 
 	defer client.Close()
 
-	profiles, err := readProfiles(client, withRelations)
+	profiles, err := readProfiles(client, options.Relations)
 	if err != nil {
 		return nil, err
 	}
 
 	relations := map[int64]partnerRelation{}
-	if withRelations {
+	if options.Relations {
 		relations, err = readAllRelations(client, profiles, logger)
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	functions, err := readFunctions(client, profiles, options.Functions, logger)
+	if err != nil {
+		return nil, err
 	}
 
 	for _, profile := range profiles {
@@ -129,7 +152,10 @@ func read(config Config, withRelations bool, logger *slog.Logger) (contacts []co
 			continue
 		}
 
-		contacts = append(contacts, toContact(profile, relations))
+		c := toContact(profile, relations)
+		c.Functions = functions[profile.ID.Get()]
+
+		contacts = append(contacts, c)
 	}
 
 	return contacts, nil
@@ -197,6 +223,100 @@ func readProfiles(client *odoo.Client, withRelations bool) ([]memberProfile, err
 	}
 
 	return profiles, nil
+}
+
+// readFunctions returns the functions with one of the names, by profile ID.
+//
+// All errors stop the run. Without the functions, the sync would remove them
+// from the contacts in Google. No functions at all is also an error, because a
+// search leaves out what the user cannot access.
+func readFunctions(
+	client *odoo.Client, profiles []memberProfile, names []string, logger *slog.Logger,
+) (map[int64][]contact.Function, error) {
+	byProfile := map[int64][]contact.Function{}
+
+	if len(profiles) == 0 || len(names) == 0 {
+		return byProfile, nil
+	}
+
+	ids := make([]int64, 0, len(profiles))
+	for _, profile := range profiles {
+		ids = append(ids, profile.ID.Get())
+	}
+
+	functions := []memberFunction{}
+	criteria := odoo.NewCriteria().Add("profile_id", "in", ids)
+	options := odoo.NewOptions().FetchFields("function_type_id", "organization_id", "profile_id")
+
+	err := client.SearchRead(memberFunctionModel, criteria, options, &functions)
+	if err != nil {
+		return nil, fmt.Errorf("reading functions, use --exclude-fields functions to sync without them: %w", err)
+	}
+
+	if len(functions) == 0 {
+		return nil, errNoFunction
+	}
+
+	for _, function := range functions {
+		if function.FunctionTypeID == nil || function.OrganizationID == nil || function.ProfileID == nil {
+			continue
+		}
+
+		id := function.ProfileID.ID
+		byProfile[id] = append(byProfile[id], contact.Function{
+			Name: strings.TrimSpace(function.FunctionTypeID.Name),
+			Unit: strings.TrimSpace(function.OrganizationID.Name),
+		})
+	}
+
+	selectFunctions(byProfile, names, logger)
+
+	return byProfile, nil
+}
+
+// namePattern matches a whole name. Upper and lower case are the same, and a
+// * in the name matches any text.
+func namePattern(name string) *regexp.Regexp {
+	return regexp.MustCompile("(?is)^" + strings.ReplaceAll(regexp.QuoteMeta(name), `\*`, ".*") + "$")
+}
+
+// selectFunctions keeps the functions with one of the names, and sorts them.
+// The order must be stable, or the contact looks changed.
+func selectFunctions(byProfile map[int64][]contact.Function, names []string, logger *slog.Logger) {
+	found := make([]bool, len(names))
+	patterns := make([]*regexp.Regexp, 0, len(names))
+
+	for _, name := range names {
+		patterns = append(patterns, namePattern(name))
+	}
+
+	for id, functions := range byProfile {
+		functions = slices.DeleteFunc(functions, func(function contact.Function) bool {
+			unwanted := true
+
+			// Look at all the patterns, because several can match.
+			for i, pattern := range patterns {
+				if pattern.MatchString(function.Name) {
+					found[i] = true
+					unwanted = false
+				}
+			}
+
+			return unwanted
+		})
+
+		slices.SortFunc(functions, func(a, b contact.Function) int {
+			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Unit, b.Unit))
+		})
+
+		byProfile[id] = slices.Compact(functions)
+	}
+
+	for i, name := range names {
+		if !found[i] {
+			logger.Info("No contact has this function, make sure that the name is as in Medlemsservice", "function", name)
+		}
+	}
 }
 
 // readAllRelations returns the relations of all profiles by relation ID.

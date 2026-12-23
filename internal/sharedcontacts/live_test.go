@@ -48,6 +48,10 @@ func TestLive(t *testing.T) {
 		{Label: "Barn af", Name: "Mor Testklump"}, {Name: liveNote},
 	}
 
+	child.Functions = []contact.Function{
+		{Name: leader, Unit: "Testklump Junior"}, {Name: leader, Unit: "Testklump Mini"},
+	}
+
 	// The parent has the same email address as the child.
 	parent := contact.Contact{
 		PartnerID: liveParentID, GivenName: "Mor", FamilyName: "Testklump", Email: child.Email,
@@ -64,6 +68,11 @@ func TestLive(t *testing.T) {
 	}
 
 	makeSure(t, c, liveNote, true)
+
+	// Google must keep two fields with the same label.
+	for _, function := range child.Functions {
+		makeSure(t, c, function.Unit, true)
+	}
 
 	child.City = "Ny Skovby"
 	child.Relations = child.Relations[:1]

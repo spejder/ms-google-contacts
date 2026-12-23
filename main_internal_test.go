@@ -29,6 +29,9 @@ type fakeOdoo struct {
 	relationFaults map[string]int
 	noRelationType bool
 	relationsAsked int
+	functions      []string
+	functionFault  bool
+	functionsAsked int
 }
 
 func member(name, value string) string {
@@ -60,6 +63,21 @@ func profile(id, partner int, name, organization string, relations ...int) strin
 		"</struct></value>"
 }
 
+func function(profile int, name, unit string) string {
+	return "<value><struct>" +
+		member("function_type_id", many2one(1, name)) +
+		member("organization_id", many2one(2, unit)) +
+		member("profile_id", many2one(profile, "Name")) +
+		"</struct></value>"
+}
+
+func fault(w io.Writer, code int) {
+	_, _ = io.WriteString(w, "<?xml version='1.0'?><methodResponse><fault><value><struct>"+
+		member("faultCode", fmt.Sprintf("<int>%d</int>", code))+
+		member("faultString", "<string>Fault</string>")+
+		"</struct></value></fault></methodResponse>")
+}
+
 func (f *fakeOdoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	request := string(body)
@@ -76,6 +94,14 @@ func (f *fakeOdoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			answer("<int>5</int>")
 		}
+	case strings.Contains(request, "member.function"):
+		f.functionsAsked++
+
+		if f.functionFault {
+			fault(w, 1)
+		} else {
+			answer("<array><data>" + strings.Join(f.functions, "") + "</data></array>")
+		}
 	case strings.Contains(request, "search_read"):
 		answer("<array><data>" + strings.Join(f.profiles, "") + "</data></array>")
 	default:
@@ -85,10 +111,7 @@ func (f *fakeOdoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		for _, id := range askedRelations(request) {
 			if code := f.relationFaults[id]; code != 0 {
-				_, _ = io.WriteString(w, "<?xml version='1.0'?><methodResponse><fault><value><struct>"+
-					member("faultCode", fmt.Sprintf("<int>%d</int>", code))+
-					member("faultString", "<string>Fault</string>")+
-					"</struct></value></fault></methodResponse>")
+				fault(w, code)
 
 				return
 			}
@@ -217,7 +240,7 @@ func setup(t *testing.T) *environment {
 			profile(1, 101, "Rasmus", "Test Gruppe", 9),
 			profile(2, 102, "Pingo", "Test Gruppe"),
 			profile(3, 101, "Rasmus", "Test Korps", 9),
-		}},
+		}, functions: []string{function(1, "Webansvarlig", "Test Gruppe")}},
 		google: &fakeGoogle{entries: map[string]string{}},
 	}
 
@@ -384,6 +407,126 @@ func TestExcludeFields(t *testing.T) {
 	}
 
 	env.run(t, exitError, "sync", "--exclude-fields", "shoe-size")
+}
+
+func functionField(name, unit string) string {
+	return `<gContact:userDefinedField key="` + name + `" value="` + unit + `">`
+}
+
+//nolint:paralleltest // The setup sets environment variables.
+func TestFunctions(t *testing.T) {
+	env := setup(t)
+	env.odoo.functions = []string{
+		function(1, "Afdelingsleder", "Mini"),
+		function(3, "Afdelingsleder", "Junior"),
+		function(2, "Enhedsmedlemskab", "Mini"),
+		function(2, "Udvalgsmedlem", "Test Udvalg"),
+		function(2, "Bestyrelsesformand", "Test Gruppe"),
+		function(2, "Medlem af gruppebestyrelsen", "Test Gruppe"),
+		function(2, "Webansvarlig", "Test Gruppe"),
+	}
+
+	_, log := env.run(t, exitOK, "sync")
+
+	google := env.google.all()
+
+	// Profile 1 and 3 are the same person.
+	if !strings.Contains(google, functionField("Afdelingsleder", "Mini")+
+		"</gContact:userDefinedField>"+functionField("Afdelingsleder", "Junior")) {
+		t.Errorf("the two units are not in the same contact:\n%s", google)
+	}
+
+	for _, want := range []string{
+		functionField("Enhedsmedlemskab", "Mini"),
+		functionField("Udvalgsmedlem", "Test Udvalg"),
+		functionField("Bestyrelsesformand", "Test Gruppe"),
+		functionField("Medlem af gruppebestyrelsen", "Test Gruppe"),
+	} {
+		if !strings.Contains(google, want) {
+			t.Errorf("%q is missing in Google:\n%s", want, google)
+		}
+	}
+
+	if strings.Contains(google, "Webansvarlig") {
+		t.Errorf("a function that is not in the list is in Google:\n%s", google)
+	}
+
+	if !strings.Contains(log, "function=Gruppekasserer") || strings.Contains(log, "function=Afdelingsleder") {
+		t.Errorf("the log must have the functions that nobody has:\n%s", log)
+	}
+
+	slices.Reverse(env.odoo.functions)
+
+	_, log = env.run(t, exitOK, "sync")
+	if !strings.Contains(log, "unchanged=2") {
+		t.Errorf("the order from Medlemsservice must not matter:\n%s", log)
+	}
+
+	env.run(t, exitOK, "sync", "--functions", "webansvarlig, Kok")
+
+	google = env.google.all()
+	if !strings.Contains(google, functionField("Webansvarlig", "Test Gruppe")) || strings.Contains(google, "Mini") {
+		t.Errorf("the setting must replace the default list:\n%s", google)
+	}
+}
+
+func TestFunctionsVariable(t *testing.T) {
+	env := setup(t)
+	env.odoo.functions = []string{function(1, "Gruppeleder", "Test Gruppe"), function(2, "Kok", "Mini")}
+
+	t.Setenv("FUNCTIONS", "kok")
+	env.run(t, exitOK, "sync")
+
+	if google := env.google.all(); !strings.Contains(google, "Kok") || strings.Contains(google, "Gruppeleder") {
+		t.Errorf("the variable must replace the default list:\n%s", google)
+	}
+
+	t.Setenv("FUNCTIONS", "")
+	env.run(t, exitOK, "sync")
+
+	if google := env.google.all(); strings.Contains(google, "Kok") || strings.Contains(google, "Gruppeleder") {
+		t.Errorf("an empty variable must select no functions:\n%s", google)
+	}
+
+	env.run(t, exitOK, "sync", "--functions", "Gruppeleder")
+
+	if !strings.Contains(env.google.all(), "Gruppeleder") {
+		t.Error("the flag must win over an empty variable")
+	}
+}
+
+//nolint:paralleltest // The setup sets environment variables.
+func TestUnreadableFunctions(t *testing.T) {
+	env := setup(t)
+	env.odoo.functions = []string{function(1, "Gruppeleder", "Test Gruppe")}
+
+	env.run(t, exitOK, "sync")
+
+	env.odoo.functionFault = true
+
+	env.run(t, exitError, "sync")
+
+	if env.google.batches != 1 || !strings.Contains(env.google.all(), "Gruppeleder") {
+		t.Error("an error must not change the contacts in Google")
+	}
+
+	// A search leaves out what the user cannot access.
+	env.odoo.functionFault = false
+	env.odoo.functions = nil
+
+	_, log := env.run(t, exitError, "sync")
+
+	if env.google.batches != 1 || !strings.Contains(log, "got no functions") {
+		t.Errorf("no functions at all must stop the run:\n%s", log)
+	}
+
+	asked := env.odoo.functionsAsked
+
+	env.run(t, exitOK, "sync", "--exclude-fields", "functions")
+
+	if env.odoo.functionsAsked != asked || strings.Contains(env.google.all(), "Gruppeleder") {
+		t.Error("excluded functions must not be read or stay in Google")
+	}
 }
 
 //nolint:paralleltest // The setup sets environment variables.

@@ -216,6 +216,8 @@ func TestPermanentError(t *testing.T) {
 	}
 }
 
+const leader = "Afdelingsleder"
+
 func fullContact() contact.Contact {
 	return contact.Contact{
 		PartnerID:     42,
@@ -232,6 +234,9 @@ func fullContact() contact.Contact {
 		City:          "Skovby",
 		Birthday:      "2010-02-03",
 		Relations:     []contact.Relation{{Label: "Barn af", Name: "Mor Klump"}, {Name: "Uden label"}},
+		Functions: []contact.Function{
+			{Name: leader, Unit: "Junior"}, {Name: leader, Unit: "Mini"},
+		},
 	}
 }
 
@@ -243,6 +248,8 @@ const wantEntries = `<entry><batch:id>0</batch:id><batch:operation type="insert"
 	`<gContact:nickname>Bjørn</gContact:nickname><gContact:birthday when="2010-02-03"></gContact:birthday>` +
 	`<gContact:relation label="Barn af">Mor Klump</gContact:relation>` +
 	`<gContact:userDefinedField key="Medlemsnummer" value="123"></gContact:userDefinedField>` +
+	`<gContact:userDefinedField key="Afdelingsleder" value="Junior"></gContact:userDefinedField>` +
+	`<gContact:userDefinedField key="Afdelingsleder" value="Mini"></gContact:userDefinedField>` +
 	`<content type="text">Uden label</content>` +
 	`<gd:email rel="http://schemas.google.com/g/2005#home" primary="true" address="rasmus@example.com" displayName="Rasmus Klump &amp; Søn"></gd:email>` +
 	`<gd:phoneNumber rel="http://schemas.google.com/g/2005#mobile" primary="true">+4512345678</gd:phoneNumber>` +
