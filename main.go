@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"arnested.dk/go/dockersecrets"
 	"github.com/spejder/ms-google-contacts/internal/contact"
 	"github.com/spejder/ms-google-contacts/internal/ms"
 	"github.com/spejder/ms-google-contacts/internal/sharedcontacts"
@@ -37,9 +39,14 @@ const (
 	functionsVariable       = "FUNCTIONS"
 )
 
+// The names of the Docker secrets.
+const (
+	passwordSecret       = "ms_password"
+	serviceAccountSecret = "google_service_account"
+)
+
 var (
 	errPercent  = errors.New("the value must be from 0 to 100")
-	errPassword = errors.New("set MS_PASSWORD or MS_PASSWORD_FILE")
 	errArgument = errors.New("unexpected argument")
 )
 
@@ -53,17 +60,18 @@ var (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args, os.Stdout, os.Stderr)
+	code := run(ctx, os.Args, os.DirFS(dockersecrets.Dir), os.Stdout, os.Stderr)
 
 	stop()
 	os.Exit(code)
 }
 
-// run runs the command and returns the exit code.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// run runs the command and returns the exit code. It reads the Docker secrets
+// from secrets.
+func run(ctx context.Context, args []string, secrets fs.FS, stdout, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
-	err := command(logger, stdout, stderr).Run(ctx, args)
+	err := command(logger, secrets, stdout, stderr).Run(ctx, args)
 	if err == nil {
 		return exitOK
 	}
@@ -80,7 +88,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func command(logger *slog.Logger, stdout, stderr io.Writer) *cli.Command {
+func command(logger *slog.Logger, secrets fs.FS, stdout, stderr io.Writer) *cli.Command {
 	return &cli.Command{
 		Name:      "ms-google-contacts",
 		Copyright: "MIT License, run `ms-google-contacts license` to view",
@@ -96,11 +104,12 @@ func command(logger *slog.Logger, stdout, stderr io.Writer) *cli.Command {
 				Usage: "Make the shared contacts in Google match Medlemsservice",
 				Description: "The command owns the whole list of shared contacts.\n" +
 					"It deletes all shared contacts that are not in Medlemsservice.\n\n" +
-					"Set the password in MS_PASSWORD, or the path of a file with the password in MS_PASSWORD_FILE.",
+					"The password comes from the Docker secret " + passwordSecret + ". Without Docker, set the password\n" +
+					"in MS_PASSWORD, or the path of a file with the password in MS_PASSWORD_FILE.",
 				Flags:        append(googleFlags(), syncFlags()...),
 				ArgValidator: refuseArguments,
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					return runSync(ctx, cmd, logger, stdout)
+					return runSync(ctx, cmd, secrets, logger, stdout)
 				},
 			},
 			{
@@ -109,7 +118,7 @@ func command(logger *slog.Logger, stdout, stderr io.Writer) *cli.Command {
 				Flags:        googleFlags(),
 				ArgValidator: refuseArguments,
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					return runExport(ctx, cmd, stdout)
+					return runExport(ctx, cmd, secrets, stdout)
 				},
 			},
 			{
@@ -150,9 +159,8 @@ func googleFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:      "google-service-account-file",
-			Usage:     "The JSON key `file` of the service account",
+			Usage:     "The JSON key `file` of the service account, if it is not in the Docker secret " + serviceAccountSecret,
 			Sources:   cli.EnvVars("GOOGLE_SERVICE_ACCOUNT_FILE"),
-			Required:  true,
 			TakesFile: true,
 		},
 		&cli.StringFlag{
@@ -241,11 +249,11 @@ func syncFlags() []cli.Flag {
 	}
 }
 
-func runExport(ctx context.Context, cmd *cli.Command, stdout io.Writer) error {
+func runExport(ctx context.Context, cmd *cli.Command, secrets fs.FS, stdout io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, cmd.Duration("timeout"))
 	defer cancel()
 
-	client, err := googleClient(ctx, cmd)
+	client, err := googleClient(ctx, cmd, secrets)
 	if err != nil {
 		return err
 	}
@@ -258,7 +266,9 @@ func runExport(ctx context.Context, cmd *cli.Command, stdout io.Writer) error {
 	return nil
 }
 
-func runSync(ctx context.Context, cmd *cli.Command, logger *slog.Logger, stdout io.Writer) error {
+func runSync(
+	ctx context.Context, cmd *cli.Command, secrets fs.FS, logger *slog.Logger, stdout io.Writer,
+) error {
 	ctx, cancel := context.WithTimeout(ctx, cmd.Duration("timeout"))
 	defer cancel()
 
@@ -267,12 +277,12 @@ func runSync(ctx context.Context, cmd *cli.Command, logger *slog.Logger, stdout 
 		return fmt.Errorf("reading --exclude-fields: %w", err)
 	}
 
-	client, err := googleClient(ctx, cmd)
+	client, err := googleClient(ctx, cmd, secrets)
 	if err != nil {
 		return err
 	}
 
-	wanted, err := wantedContacts(ctx, cmd, excluded, logger)
+	wanted, err := wantedContacts(ctx, cmd, secrets, excluded, logger)
 	if err != nil {
 		return err
 	}
@@ -320,9 +330,9 @@ func runSync(ctx context.Context, cmd *cli.Command, logger *slog.Logger, stdout 
 // wantedContacts reads the contacts from Medlemsservice and prepares them
 // for Google.
 func wantedContacts(
-	ctx context.Context, cmd *cli.Command, excluded []contact.Field, logger *slog.Logger,
+	ctx context.Context, cmd *cli.Command, secrets fs.FS, excluded []contact.Field, logger *slog.Logger,
 ) ([]contact.Contact, error) {
-	password, err := password()
+	password, err := password(secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -389,9 +399,14 @@ func functionNames(cmd *cli.Command, excluded []contact.Field) []string {
 	return names
 }
 
-func googleClient(ctx context.Context, cmd *cli.Command) (*sharedcontacts.Client, error) {
-	httpClient, err := sharedcontacts.NewHTTPClient(ctx,
-		cmd.String("google-service-account-file"), cmd.String("google-subject"))
+func googleClient(ctx context.Context, cmd *cli.Command, secrets fs.FS) (*sharedcontacts.Client, error) {
+	key, err := readSecret(secrets, serviceAccountSecret,
+		"--google-service-account-file", cmd.String("google-service-account-file"))
+	if err != nil {
+		return nil, err
+	}
+
+	httpClient, err := sharedcontacts.NewHTTPClient(ctx, key, cmd.String("google-subject"))
 	if err != nil {
 		return nil, fmt.Errorf("logging in to Google: %w", err)
 	}
@@ -406,25 +421,40 @@ func googleClient(ctx context.Context, cmd *cli.Command) (*sharedcontacts.Client
 
 // password returns the password for Medlemsservice. It is not a flag,
 // because other users of the computer can see the flags of a process.
-func password() (string, error) {
+func password(secrets fs.FS) (dockersecrets.Secret, error) {
 	if value := os.Getenv("MS_PASSWORD"); value != "" {
-		return value, nil
+		return dockersecrets.New(value), nil
 	}
 
-	path := os.Getenv("MS_PASSWORD_FILE")
+	return readSecret(secrets, passwordSecret, "MS_PASSWORD_FILE", os.Getenv("MS_PASSWORD_FILE"))
+}
+
+// readSecret reads a secret from the file at the path. If there is no path,
+// it reads the Docker secret with the name. The setting is what the user can
+// set to choose the path.
+func readSecret(secrets fs.FS, name, setting, path string) (dockersecrets.Secret, error) {
 	if path == "" {
-		return "", errPassword
+		secret, err := dockersecrets.ReadFS(secrets, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return secret, fmt.Errorf("set %s or add the Docker secret %q: %w", setting, name, err)
+		}
+
+		if err != nil {
+			return secret, fmt.Errorf("%s is not set: %w", setting, err)
+		}
+
+		return secret, nil
 	}
 
 	content, err := os.ReadFile(path) //nolint:gosec // The user chooses the file.
 	if err != nil {
-		return "", fmt.Errorf("reading MS_PASSWORD_FILE: %w", err)
+		return dockersecrets.Secret{}, fmt.Errorf("reading %s: %w", setting, err)
 	}
 
-	value := strings.TrimRight(string(content), "\r\n")
-	if value == "" {
-		return "", errPassword
+	secret := dockersecrets.New(string(content))
+	if secret.Reveal() == "" {
+		return dockersecrets.Secret{}, fmt.Errorf("reading %s: %w", setting, dockersecrets.ErrEmpty)
 	}
 
-	return value, nil
+	return secret, nil
 }

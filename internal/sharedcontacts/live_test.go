@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"arnested.dk/go/dockersecrets"
 	"github.com/spejder/ms-google-contacts/internal/contact"
 	"github.com/spejder/ms-google-contacts/internal/sharedcontacts"
 )
@@ -27,8 +28,13 @@ const (
 func TestLive(t *testing.T) {
 	t.Parallel()
 
+	key, err := os.ReadFile(os.Getenv("GOOGLE_SERVICE_ACCOUNT_FILE")) //nolint:gosec // The test chooses the file.
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	httpClient, err := sharedcontacts.NewHTTPClient(t.Context(),
-		os.Getenv("GOOGLE_SERVICE_ACCOUNT_FILE"), os.Getenv("GOOGLE_SUBJECT"))
+		dockersecrets.New(string(key)), os.Getenv("GOOGLE_SUBJECT"))
 	if err != nil {
 		t.Fatal(err)
 	}

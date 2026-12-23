@@ -1,3 +1,5 @@
+arnested.dk/go/dockersecrets v0.1.1 h1:GiAL09VsKdwD9C5qnltYHi+KtrIQM1MV9R700OsazuU=
+arnested.dk/go/dockersecrets v0.1.1/go.mod h1:Z4qslJQY9o67QEDmwqUwRGuvvIEPNFgsdXRhTcV6uKs=
 bitbucket.org/long174/go-odoo v1.12.1 h1:8RY5GYjrSGSdyJXhG7ngp2JpuO53hQx+W2X0dQsKfLI=
 bitbucket.org/long174/go-odoo v1.12.1/go.mod h1:KglL89dM63Hb/sdlhFNUc5bvvOcp6MvEd1ydw8icXmQ=
 cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMTw=

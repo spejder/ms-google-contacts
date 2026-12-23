@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"arnested.dk/go/dockersecrets"
 	"bitbucket.org/long174/go-odoo"
 	"github.com/spejder/ms-google-contacts/internal/contact"
 )
@@ -36,7 +37,7 @@ type Config struct {
 	URL      string
 	Database string
 	Username string
-	Password string
+	Password dockersecrets.Secret
 }
 
 // Options tells what to read in addition to the profiles.
@@ -174,7 +175,7 @@ func login(config Config) (client *odoo.Client, err error) {
 
 	client, err = odoo.NewClient(&odoo.ClientConfig{
 		Admin:    config.Username,
-		Password: config.Password,
+		Password: config.Password.Reveal(),
 		Database: config.Database,
 		URL:      strings.TrimSuffix(config.URL, "/"),
 	})
