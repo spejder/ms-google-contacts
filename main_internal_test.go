@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -335,6 +336,10 @@ func TestSync(t *testing.T) {
 	}
 
 	_, log := env.run(t, exitOK, "sync")
+	if !strings.Contains(log, "msg=Starting version=dev sha=") {
+		t.Errorf("the version is not in the log:\n%s", log)
+	}
+
 	if len(env.google.entries) != 2 {
 		t.Fatalf("got %d contacts, want 2", len(env.google.entries))
 	}
@@ -611,6 +616,26 @@ func TestRelationWithoutType(t *testing.T) {
 
 	if !strings.Contains(log, "level=WARN") || strings.Contains(log, "Klump") {
 		t.Errorf("unexpected log:\n%s", log)
+	}
+}
+
+func TestRevision(t *testing.T) {
+	t.Parallel()
+
+	sha := debug.BuildSetting{Key: "vcs.revision", Value: "abc123"}
+
+	for want, info := range map[string]*debug.BuildInfo{
+		"unknown": nil,
+		"abc123": {Settings: []debug.BuildSetting{
+			sha, {Key: "vcs.modified", Value: "false"},
+		}},
+		"abc123-dirty": {Settings: []debug.BuildSetting{
+			sha, {Key: "vcs.modified", Value: "true"},
+		}},
+	} {
+		if got := revision(info); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
 

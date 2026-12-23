@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -98,6 +99,12 @@ func command(logger *slog.Logger, secrets fs.FS, stdout, stderr io.Writer) *cli.
 		ErrWriter: stderr,
 		// The caller handles the errors and sets the exit code.
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
+		Before: func(ctx context.Context, _ *cli.Command) (context.Context, error) {
+			info, _ := debug.ReadBuildInfo()
+			logger.Info("Starting", "version", version, "sha", revision(info))
+
+			return ctx, nil
+		},
 		Commands: []*cli.Command{
 			{
 				Name:  "sync",
@@ -136,6 +143,27 @@ func command(logger *slog.Logger, secrets fs.FS, stdout, stderr io.Writer) *cli.
 			},
 		},
 	}
+}
+
+// revision returns the SHA of the commit that the program was built from. Go
+// adds it to the build info when it builds in a Git checkout.
+func revision(info *debug.BuildInfo) string {
+	sha, suffix := "unknown", ""
+
+	if info == nil {
+		return sha
+	}
+
+	for _, setting := range info.Settings {
+		switch {
+		case setting.Key == "vcs.revision":
+			sha = setting.Value
+		case setting.Key == "vcs.modified" && setting.Value == "true":
+			suffix = "-dirty"
+		}
+	}
+
+	return sha + suffix
 }
 
 // refuseArguments stops a command such as "sync dry-run", which is missing
