@@ -30,8 +30,13 @@ warning if it leaves out relations that your user does not have access to.
 
 Each function is a field with the function as the label and the unit as the
 value. If a person has the same function in two units, the contact gets two
-fields with the same label. The tool copies only these functions, and you can
-change the list with `--functions`:
+fields with the same label. If a person has several functions in the same unit,
+the contact gets one field with all the functions in the label, for example
+"Gruppeleder, Leder i Bestyrelsen". The reason is that the Contacts app on
+Android shows only one of the fields with the same value.
+
+The tool copies only these functions, and you can change the list with
+`--functions`:
 
 - Afdelingsleder
 - Afdelingsassistent
