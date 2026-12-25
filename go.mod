@@ -1,6 +1,6 @@
 module github.com/spejder/ms-google-contacts
 
-go 1.27.5
+go 1.28rc1
 
 require (
 	arnested.dk/go/dockersecrets v0.1.1
