@@ -3,7 +3,7 @@ module github.com/spejder/ms-google-contacts
 go 1.27.5
 
 require (
-	arnested.dk/go/dockersecrets v0.1.1
+	arnested.dk/go/dockersecrets v0.1.2
 	bitbucket.org/long174/go-odoo v1.12.1
 	github.com/urfave/cli/v3 v3.17.1
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20261221220334-4677eb4e1796
